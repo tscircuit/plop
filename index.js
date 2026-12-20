@@ -13,10 +13,21 @@ async function getTemplateFiles() {
     
     try {
       const remoteConfig = JSON.parse(await fs.readFile(remoteConfigPath, 'utf8'));
-      remoteTemplates = remoteConfig.templates.map(t => ({ 
-        ...t, 
-        isRemote: true 
-      }));
+      if (Array.isArray(remoteConfig?.templates)) {
+        remoteTemplates = remoteConfig.templates
+          .filter(
+            (t) =>
+              t &&
+              typeof t.filename === 'string' &&
+              t.filename.trim().length > 0 &&
+              typeof t.url === 'string' &&
+              t.url.trim().length > 0,
+          )
+          .map((t) => ({
+            ...t,
+            isRemote: true,
+          }));
+      }
     } catch (e) {
       console.warn('No remote templates found or invalid config');
     }
@@ -45,30 +56,59 @@ async function selectFile(files) {
   return response.file;
 }
 
-async function copyFile(template) {
-  const destinationPath = path.join(process.cwd(), template.filename);
+function resolveDestinationPath(targetDir, filename) {
+  if (typeof filename !== 'string' || !filename.trim()) {
+    throw new Error('Template filename must be a non-empty string');
+  }
+  const rootDir = path.resolve(targetDir);
+  const destinationPath = path.resolve(rootDir, filename);
+  const rel = path.relative(rootDir, destinationPath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Template filename "${filename}" resolves outside target directory`);
+  }
+  return destinationPath;
+}
 
+async function copyFile(template, targetDir = process.cwd()) {
   try {
+    const destinationPath = resolveDestinationPath(targetDir, template?.filename);
+
     if (template.isRemote) {
       const response = await fetch(template.url);
+      if (!response.ok) {
+        throw new Error(
+          `Failed to download "${template.filename}" (HTTP ${response.status})`,
+        );
+      }
       const content = await response.text();
+      await fs.mkdir(path.dirname(destinationPath), { recursive: true });
       await fs.writeFile(destinationPath, content);
       console.log(`Remote file "${template.filename}" downloaded successfully to the current directory.`);
     } else {
       const sourcePath = path.resolve(__dirname, 'template-files', template.filename);
+      await fs.mkdir(path.dirname(destinationPath), { recursive: true });
       await fs.copyFile(sourcePath, destinationPath);
       console.log(`File "${template.filename}" copied successfully to the current directory.`);
     }
+    return true;
   } catch (error) {
     console.error('Error copying/downloading file:', error.message);
+    return false;
   }
 }
 
 async function checkLatestVersion() {
   try {
     const response = await fetch('https://registry.npmjs.org/@tscircuit/plop');
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
     const npmData = await response.json();
-    return npmData['dist-tags'].latest;
+    const latest = npmData?.['dist-tags']?.latest;
+    if (typeof latest !== 'string' || !latest.trim()) {
+      throw new Error('Missing dist-tags.latest in registry response');
+    }
+    return latest;
   } catch (error) {
     throw new Error(`Failed to check latest version: ${error.message}`);
   }
@@ -111,4 +151,12 @@ async function main() {
   }
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  getTemplateFiles,
+  copyFile,
+  checkLatestVersion,
+};
