@@ -1,0 +1,13 @@
+name: Wait for npm
+description: Wait for the current package's release to be installable before updating dependents.
+inputs:
+  version:
+    description: Package version recorded immediately after publishing
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+      run: bun "$GITHUB_ACTION_PATH/wait-for-npm.js"
