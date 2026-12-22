@@ -1,0 +1,19 @@
+name: Test npm availability check
+on:
+  pull_request:
+    paths:
+      - .github/actions/wait-for-npm/**
+      - .github/workflows/test-wait-for-npm.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun test ./.github/actions/wait-for-npm/wait-for-npm.test.js
+      - name: Check a published version of @tscircuit/plop
+        uses: ./.github/actions/wait-for-npm
+        with:
+          version: "0.0.75"
